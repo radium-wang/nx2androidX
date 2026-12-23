@@ -160,6 +160,7 @@ typedef struct {
     int nbind; const dmsv_bind *b;
     const uint8_t *c1; uint32_t c1_len; VkBuffer c1_buf; VkDeviceSize c1_off;
     uint32_t local[3];
+    uint32_t cbuf_extent[16];          // proven SPIR-V read prefix per guest UBO slot; 0 keeps the full binding
     uint8_t dyn[96]; int ndyn;          // bindings of uniform buffers bound with a dynamic offset (gfx_vk_exec.c stage_set), and their count
     int xfb; uint32_t xfb_stride[4];    // a vertex shader that captures transform feedback (its SPIR-V has the Xfb execution mode), and each buffer's stride
     uint32_t *spv, nspv;                // its SPIR-V as the module was made from it, for the variants below
@@ -174,6 +175,7 @@ vkshader_t *vk_shader(uint64_t key, int stage);   // NULL when the bundle has no
 vkshader_t *vk_shader_gs_topo(vkshader_t *gs, VkPrimitiveTopology topo);   // the geometry shader translated for the draw's input primitive (shader_vk.py gs_variant_key); gs when there is none
 VkShaderModule vk_shader_module(vkshader_t *s, uint64_t um, uint64_t im, uint32_t xo, int fd);   // the module, or its variant (integer views; extra outputs; fragment depth written)
 void vk_shaders_open(const char *path);
+void vk_shaders_end_prewarm(void);   // blocking warmup joined, before replay binds its first shader
 VkBuffer vk_support_buffer(void);
 VkBuffer vk_zero_buffer(void);
 VkBuffer vk_default_attribute_buffer(void);

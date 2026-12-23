@@ -240,6 +240,7 @@ static void exec_begin(int continuing) {   // internal segments retain the curre
             const char *pairs = getenv("DM_VK_WARM_SHADER_PAIRS");
             if (pairs && atoi(pairs)) shader_pairs_warm();
             vk_pipeline_cache_save();
+            vk_shaders_end_prewarm();
             VKLOG("prewarm before first draw: finished in %.0f ms", (tick() - start) / 1e6);
         }
     }
@@ -1604,11 +1605,17 @@ static void vk_cross(int k, uint64_t a, uint64_t n, const vkpool_t *p) {
                                                            (unsigned long long)a, (unsigned long long)n, (unsigned long long)p->hi);
 }
 // a constant buffer binding's descriptor (stage_set, set_memo_get): its pool's buffer from the alignment boundary below it, or the shadow of the deferred updates over it
+uint64_t g_cbuf_bounded, g_cbuf_range_saved;
 static void cbuf_desc(int st, const vkshader_t *s, const dmsv_bind *b, VkDescriptorBufferInfo *bi) {
     const p_bind_buf *u = b->reg >= 0 && b->reg < 16 ? &S.ubo[st][b->reg] : NULL;
     uint64_t n = u && u->size ? (u->size > 65536 ? 65536 : u->size) : 65536; VkBuffer buf; VkDeviceSize off;
     vkpool_t *p = g_var_now != 9 && u && u->addr ? vk_pool_of(u->addr, 1) : NULL;
     if (!p) { *bi = (VkDescriptorBufferInfo){vk_zero_buffer(), 0, 65536}; return; }
+    // Opt-in until device validation: legacy replay bounded these copies from
+    // reflection/SPIR-V. Village logs here showed 15-17 MiB of UBO shadows/frame.
+    static int bounds = -1; if (bounds < 0) { const char *e = getenv("DM_VK_CBUF_EXTENT"); bounds = e && atoi(e); }
+    uint32_t extent = b->reg >= 0 && b->reg < 16 ? s->cbuf_extent[b->reg] : 0;
+    if (bounds && extent && extent < n) { g_cbuf_range_saved += n - extent; g_cbuf_bounded++; n = extent; }
     buf = p->buf; off = u->addr - p->lo;
     if (off + n > p->hi - p->lo) {
         if (p->hi < p->end && u->addr + n <= p->end) {   // into the pool's next chunk (vk_cross): the whole range from CPU memory, one copy per submission

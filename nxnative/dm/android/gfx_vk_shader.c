@@ -6,6 +6,7 @@
 #include "gfx_vk.h"
 #include "nvn_hmap.h"
 #include "zstd.h"
+#include "spv_cbuf_extent.h"
 #include <CommonCrypto/CommonDigest.h>
 #include <fcntl.h>
 #include <string.h>
@@ -233,6 +234,34 @@ static uint32_t *spv_add_outputs(const uint32_t *w, uint32_t nw, uint32_t mask, 
 }
 static nvn_hmap g_shaders = {.klen = 16};   // {key, stage} → vkshader_t*
 static pthread_mutex_t g_sh_mu = PTHREAD_MUTEX_INITIALIZER;
+// Blocking prewarm has no replay users yet. Finished pipelines own their compiled
+// code and layouts, so their input modules can be recreated on demand. Keeping
+// every pair's decompressed SPIR-V and driver modules left too little memory for
+// Breath of the Wild's village load on the 8 GB RP Duo (Android LOW_MEMORY kills).
+void vk_shaders_end_prewarm(void) {
+    size_t bytes = 0;
+    uint32_t count = 0;
+    pthread_mutex_lock(&g_sh_mu);
+    for (uint32_t i = 0; i < g_shaders.cap; i++) {
+        vkshader_t *s = g_shaders.vals[i];
+        if (!s || s == (void *)1) continue;
+        for (int j = 0; j < s->nvar; j++) {
+            VkShaderModule module = s->var[j].mod;
+            if (!module || module == s->mod) continue;
+            for (int k = j + 1; k < s->nvar; k++)
+                if (s->var[k].mod == module) s->var[k].mod = VK_NULL_HANDLE;
+            vkDestroyShaderModule(V.dev, module, NULL);
+        }
+        if (s->mod) vkDestroyShaderModule(V.dev, s->mod, NULL);
+        bytes += (size_t)s->nspv * sizeof(uint32_t);
+        free(s->spv);
+        free(s);
+        count++;
+    }
+    nvn_hm_clear(&g_shaders, NULL);
+    pthread_mutex_unlock(&g_sh_mu);
+    VKLOG("prewarm: released %u shader inputs (%.1f MB SPIR-V plus driver modules)", count, bytes / 1048576.0);
+}
 // Shared layouts keep pipeline layouts and descriptor bindings reusable across shaders; g_sh_mu protects this cache too.
 static VkDescriptorSetLayout shader_layout(const VkDescriptorSetLayoutBinding *b, uint32_t n) {
     struct { uint32_t n, b[96][4]; } k = {.n = n};
@@ -348,6 +377,18 @@ static vkshader_t *vk_shader_q(uint64_t key, int stage, int quiet) {
           else if (op == 12 && n >= 5 && glsl && w[i + 3] == glsl) { uint32_t *x = &w[i + 4];   // OpExtInst: FMin 37 → NMin 79, FMax 40 → NMax 80, FClamp 43 → NClamp 81
               if (*x == 37) *x = 79; else if (*x == 40) *x = 80; else if (*x == 43) *x = 81; }
           i += n; } }
+    // Bound only the translated vec4-array layouts the scanner can prove. Multiple
+    // descriptors of one guest slot share the largest prefix, or full if any is unknown.
+    static int cbuf_bounds = -1; if (cbuf_bounds < 0) { const char *e = getenv("DM_VK_CBUF_EXTENT"); cbuf_bounds = e && atoi(e); }
+    if (cbuf_bounds && s->nbind <= 96) { uint16_t bindings[96]; uint8_t regs[96]; uint32_t extent[96]; size_t nc = 0; unsigned seen = 0;
+      for (int i = 0; i < s->nbind && nc < 96; i++) if (s->b[i].kind == RK_CBUF && s->b[i].desc == RD_UBO && s->b[i].reg >= 0 && s->b[i].reg < 16) {
+          bindings[nc] = s->b[i].binding; regs[nc++] = (uint8_t)s->b[i].reg; }
+      spv_cbuf_extents(w, nw, bindings, nc, extent);
+      for (size_t i = 0; i < nc; i++) { unsigned r = regs[i];
+          if (!(seen & (1u << r))) { s->cbuf_extent[r] = extent[i]; seen |= 1u << r; }
+          else if (!extent[i]) s->cbuf_extent[r] = 0;
+          else if (s->cbuf_extent[r] && extent[i] > s->cbuf_extent[r]) s->cbuf_extent[r] = extent[i]; }
+    }
     spv_io_locs(w, nw, &s->in_locs, &s->out_locs);
     VkShaderModuleCreateInfo ci = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, NULL, 0, (size_t)nw * 4, w};
     VkResult vr = vkCreateShaderModule(V.dev, &ci, NULL, &s->mod); s->spv = w; s->nspv = nw;

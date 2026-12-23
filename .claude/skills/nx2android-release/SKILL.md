@@ -1,6 +1,6 @@
 ---
 name: nx2android-release
-description: How to cut a release of nx2android (the phone app's APK): the version and the tag's shape, the changelog and the bilingual release notes, the tag push that starts the build, the pre-release and the "Latest" release, the community credits, and the checks a release needs before and after it goes out. Use whenever the task is to publish a release, bump the version, write the changelog or the release notes, re-run a release build, decide which release is the current one, or answer "is it ready to ship?". The rules themselves are in the repository root's AGENTS.md §3; this is the procedure.
+description: "How to cut a release of nx2android (the phone app's APK): the version and the tag's shape, the changelog and the bilingual release notes, the tag push that starts the build, the pre-release and the \"Latest\" release, the community credits, and the checks a release needs before and after it goes out. Use whenever the task is to publish a release, bump the version, write the changelog or the release notes, re-run a release build, decide which release is the current one, or answer \"is it ready to ship?\". The rules themselves are in the repository root's AGENTS.md §3; this is the procedure."
 ---
 
 # nx2android: cutting a release
@@ -120,4 +120,4 @@ The name in the tag keeps its alpha; the next pre-release does not take that pla
 ## After the release
 
 - The device check of the release itself (the APK installed over the last one, the version in the settings) is still open until a phone is connected.
-- The APK goes to the Quark Drive folder **我的/nx2AndroidX**, and the older versions there are cleared: [nx2android-quark-upload](nx2android-quark-upload/SKILL.md).
+- The intended destination is Quark Drive `我的/nx2AndroidX`. Confirm authorization for the specific APK and destination before upload. List old versions separately and remove only those explicitly approved. If `nx2android-quark-upload/SKILL.md` is unavailable, report the missing integration and the actual publication status.

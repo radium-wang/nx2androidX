@@ -96,3 +96,23 @@ def frame_step(ctx):
     fs_put(0x126686c, [B(0x126686c, start)], 'scale apply block taken every frame when the host render scale is not 1.0')
 
 FRAME_STEP = {'cd57b23fa4bbad65803d9788c01821ee': frame_step}
+
+
+def shadow512_cuts():
+    """Optional 1.9.0 shadow quality cuts, selected through DM_PATCHES_EXTRA.
+
+    The default CUTS above retain the game's original shadow presets. An extra
+    patch file may set CUTS = shadow512_cuts(); the rewriter checks the build ID
+    and both original instruction words before applying these changes.
+    """
+    # Constructor 0x124ee70 packs [480, 720, 720, 896] into settings +0x44
+    # (2048 is stored separately at +0x4c). Only the two 720 presets become 512.
+    # Selector 0x124f178 writes width/height to +0x64/+0x68; its caller at
+    # 0x124f264 passes them to 0xfbd604 for scene +0x388, whose dimensions are
+    # +0x70/+0x90. Allocation (0xfbbfa0), viewport (0xfbd050), half-size
+    # reduction (0xfbca18) and PCF reciprocals (0x1035e18) consume those fields.
+    # This changes neither the main scene scale nor the other shadow presets.
+    return {'cd57b23fa4bbad65803d9788c01821ee': [
+        (0x124eefc, '085aa0f2', '0840a0f2', 'shadow preset 1: movk x8,#720,lsl #16 -> #512'),
+        (0x124ef00, '085ac0f2', '0840c0f2', 'shadow preset 2: movk x8,#720,lsl #32 -> #512'),
+    ]}

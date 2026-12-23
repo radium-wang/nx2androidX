@@ -1707,18 +1707,33 @@ void vk_ubd_read(uint64_t a, uint64_t n, uint8_t *dst) {
     for (int i = 0; i < g_nubd; i++) { uint64_t lo = g_ubd[i].lo > a ? g_ubd[i].lo : a, hi = g_ubd[i].hi < a + n ? g_ubd[i].hi : a + n;
         if (lo < hi) memcpy(dst + (lo - a), g_ubd[i].p + (lo - g_ubd[i].lo), hi - lo); }
 }
+uint64_t g_ubd_shadow_hits, g_ubd_shadow_second;
 // a uniform binding [a, a + n) that deferred updates overlap: its shadow (0 when none overlaps). Shadows are kept per (address, size) until the next update.
 int vk_ubd_shadow(uint64_t a, uint64_t n, VkBuffer *buf, VkDeviceSize *off) {
     if (!g_nubd || !n || a > UINT64_MAX - n) return 0;
     if (ubd_filter_on() && ubd_filter_miss(a, a + n)) return 0;
-    enum { NC = 64 }; static struct { uint64_t a, n, gen; VkBuffer b; VkDeviceSize o; } c[NC];
+    // Two ways retain alternating colliding ranges, as the legacy ucopy cache did.
+    // Generation checks still invalidate both ways on every update/submission.
+    enum { NC = 64 }; static struct { uint64_t a, n, gen; VkBuffer b; VkDeviceSize o; } c[NC * 2];
+    static uint8_t recent[NC]; static int ways;
+    if (!ways) { const char *e = getenv("DM_VK_UBO_SHADOW_WAYS"); ways = e && atoi(e) == 2 ? 2 : 1; }
     unsigned k = (unsigned)((a ^ n * 0x9E3779B97F4A7C15ull) >> 6) % NC;
-    extern int g_x_noshc; if (c[k].a == a && c[k].n == n && c[k].gen == g_ubd_gen && !g_x_noshc) { *buf = c[k].b; *off = c[k].o; return 1; }
+    extern int g_x_noshc; int victim = -1;
+    for (int way = 0; way < ways; way++) { unsigned slot = k + (unsigned)way * NC;
+        if (c[slot].a == a && c[slot].n == n && c[slot].gen == g_ubd_gen) {
+            if (!g_x_noshc) { *buf = c[slot].b; *off = c[slot].o; recent[k] = (uint8_t)way;
+                g_ubd_shadow_hits++; g_ubd_shadow_second += way; return 1; }
+            victim = way; break;
+        }
+        if (victim < 0 && (!c[slot].n || c[slot].gen != g_ubd_gen)) victim = way;
+    }
+    if (victim < 0) victim = ways == 2 ? 1 - recent[k] : 0;
+    unsigned slot = k + (unsigned)victim * NC;
     int i; for (i = g_nubd - 1; i >= 0; i--) if (g_ubd[i].lo < a + n && a < g_ubd[i].hi) break;
     if (i < 0) return 0;   // the binding can already read the pool's buffer
     uint8_t *d = vk_scratch(n, V.props.limits.minUniformBufferOffsetAlignment, buf, off);
     vk_ubd_read(a, n, d); g_ubd_bytes += n; g_ubd_shadows++;
-    c[k].a = a; c[k].n = n; c[k].gen = g_ubd_gen; c[k].b = *buf; c[k].o = *off;
+    c[slot].a = a; c[slot].n = n; c[slot].gen = g_ubd_gen; c[slot].b = *buf; c[slot].o = *off; recent[k] = (uint8_t)victim;
     return 1;
 }
 void mtl_sub_index(const uint64_t *h, int n) { (void)h; (void)n; }

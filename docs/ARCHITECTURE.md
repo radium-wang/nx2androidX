@@ -60,6 +60,12 @@ skip identical content by digest; incomplete snapshots and publication failures
 remain retryable. The legacy path cannot provide integrity guarantees absent from
 the old format.
 
+Blocking Vulkan prewarm joins all graphics, compute and shader-pair workers
+before releasing their shader modules and decompressed SPIR-V. Compiled pipelines,
+shared descriptor layouts and the driver cache survive. Replay then recreates its
+shader inputs on demand before binding them. Background prewarm retains its
+inputs because it can overlap replay.
+
 Vulkan colour attachments outside the fragment shader's reflected output map
 have writes and blending disabled, so undefined outputs cannot overwrite them.
 The replacement flat diagnostic fragment shader writes all eight outputs and
@@ -80,6 +86,24 @@ or an oversized key bypasses reuse and allocates/updates a fresh set. No pointer
 into descriptor-building scratch is retained. The separate per-stage memo
 (`set_memo_get`) reuses sets by shader and resource-generation counters, without
 constructing or comparing a descriptor-content key.
+
+Android Vulkan can opt into proven constant-buffer prefixes with
+`DM_VK_CBUF_EXTENT=1` (startup, default off). The shader loader scans the existing
+SPIR-V, accepting only Uniform blocks whose member zero is an explicitly
+zero-offset, stride-16 array of four 32-bit components. Constant element reads
+bound the prefix; dynamic indices retain the declared array; pointer escapes,
+unknown layouts and undecodable modules retain the full guest binding. Multiple
+descriptors of one guest slot use their largest proven prefix, or full if any is
+unknown. The bound applies to direct descriptors, deferred-update shadows and
+cross-chunk copies. DMSV files, shaders and descriptor layouts are unchanged.
+
+`DM_VK_UBO_SHADOW_WAYS=2` independently enables a second way in the 64-bucket
+immutable uniform-shadow cache (startup, default one way). Both ways retain the
+address, length and deferred-update generation checks, with least-recently-used
+replacement. Update/submission generation changes invalidate both ways. Replay
+logs count shortened descriptor spans and second-way hits; actual shadow-copy
+bytes remain in the existing replay timing row. These controls are candidates
+for device comparison, not measured performance claims.
 
 Immutable Vulkan driver segments share submission scratch only when both their
 hash and exact content match in the current epoch. Equality reads a CPU snapshot

@@ -53,6 +53,14 @@
 # ms a frame at 3,300 draws) with the prime cores refused for its whole length (DM_PIN_REPLAY refused about 14 times): the phone limited, not the turbo's absence alone.
 # The turbo turns off while the app is paused or ends; after a crash the property stays set until the app runs and closes again or the device restarts (it outlives the
 # process). The cost is the heat noted above; a player who prefers a cooler device sets DM_GPU_TURBO=0
+# RP Duo verification, 2026-11-16: 1.9.0 with both DLCs, alpha13 HUD / player API 6, Turnip Duo 5.1 (1bca0d5b...). Imported 1.8.2 committed save loaded Kakariko Village
+# twice through the library. Blocking prewarm completed all 12,755 source pairs, 101 compute pipelines and 676 recorded graphics states with no failures. Releasing
+# shader inputs after the workers join freed 489 MB of SPIR-V plus driver modules, addressing LOW_MEMORY exits during the village load. Village residency was about
+# 2.5 GB and roughly 20 fps in this short verification, performance mode 2, fan mode 4, DM_GPU_TURBO=0. Long sessions and physical rumble were not verified.
+# Optional RP Duo local pack: shadow512_cuts() in patches.py changes only the two 720 shadow presets to 512 through DM_PATCHES_EXTRA.
+# The 2026-11-16 1.9.0 short village load passed with it, still about 20 fps; no isolated speed gain or device render-target dimension capture is claimed.
+# Offline candidate, 2026-11-16: DM_VK_CBUF_EXTENT=1 and DM_VK_UBO_SHADOW_WAYS=2 bound proven UBO prefixes and retain colliding immutable shadows.
+# Default profile stays unchanged pending RP Duo comparison. Current village logs showed 15-17 MiB/frame of uniform shadows; offline corpus counts are not FPS evidence.
 status	experimental
 tested	v1114112 Samsung Galaxy S25 Ultra (Snapdragon 8 Elite for Galaxy, Adreno 830); Turnip 26.2.3
 package	org.nx2a.zeldabreathofthewild
