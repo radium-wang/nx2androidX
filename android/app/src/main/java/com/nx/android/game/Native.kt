@@ -104,6 +104,9 @@ object Native {
      */
     @JvmStatic external fun perfSample(): LongArray
 
+    /** Whole-GPU busy percentage from KGSL timestamp sampling, or -1 while unavailable. */
+    @JvmStatic external fun gpuBusySample(enabled: Boolean): Int
+
     /** 虚拟手柄（App 绘制层）：布局（JSON，见 front_player.c 的 dm_pad_layout_json）：控件的位置与大小 */
     @JvmStatic external fun padLayout(): String
 

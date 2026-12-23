@@ -73,6 +73,7 @@ private fun PerfHud(
 ) {
     val ctx = LocalContext.current
     var sample by remember { mutableStateOf<HudSample?>(null) }
+    var nativeGpuAvailable by remember { mutableStateOf(true) }
     // the host's counters: the base of the frame rate's difference, kept across a change of the fields
     var prevHost by remember { mutableStateOf<HostSample?>(null) }
     var prevAt by remember { mutableLongStateOf(0L) }
@@ -82,12 +83,20 @@ private fun PerfHud(
         while (true) {
             val now = SystemClock.elapsedRealtime()
             val raw = runCatching { Native.perfSample() }.getOrNull()
+            val gpu = if (nativeGpuAvailable && raw != null) {
+                try {
+                    Native.gpuBusySample(HudField.GPU in fields).takeIf { it in 0..100 }?.toFloat()
+                } catch (_: UnsatisfiedLinkError) {
+                    nativeGpuAvailable = false
+                    null
+                }
+            } else null
             if (raw != null && raw.size >= 5) {
                 val cur = HostSample(raw[0], raw[1], raw[2], raw[3], raw[4])
                 val stats = HudData.stats(prevHost, cur, now - prevAt)
                 prevHost = cur
                 prevAt = now
-                sample = HudSampler.take(ctx, fields).copy(
+                sample = HudSampler.take(ctx, fields, gpu).copy(
                     gameFps = stats.gameFps,
                     presentedFps = stats.presentedFps,
                     frameMs = stats.frameMs,

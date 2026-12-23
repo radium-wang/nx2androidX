@@ -1282,20 +1282,23 @@ NV_STAGES = ['vs', 'ps', 'gs', 'hs', 'ds', 'cs']   # NVN stage order
 COMMON, TREES = None, {}   # Unity common strings and borrowed type trees (given when the pool starts)
 ZDICTS, _ZD = {}, {}       # zstd dictionaries by ID (given when the pool starts) and their digested form in this process
 
+def _run_pool_item(task):
+    fn, item = task
+    result = fn(item)
+    spill_flush()
+    return result
+
+
 def pool_map(fn, items, J, initargs, chunksize=1):
     """The work in a pool of processes. A host without /dev/shm (Android has none) cannot make the POSIX semaphores the
     pool needs, so the children are forked instead (forkpool.py): the same work, in parallel, without semaphores"""
-    def run(item):
-        r = fn(item)
-        spill_flush()   # what the child wrote goes to disk before the parent reads it
-        return r
     spill_flush()   # what this process wrote goes to disk before the children are forked (they inherit its handle)
     try:
         with cf.ProcessPoolExecutor(J, initializer=_pool_init, initargs=initargs) as ex:
-            return list(ex.map(run, items, chunksize=chunksize))
+            return list(ex.map(_run_pool_item, ((fn, item) for item in items), chunksize=chunksize))
     except (FileNotFoundError, OSError) as e:
         print(f'note: no process pool ({e.__class__.__name__}: {e}): the work runs in forked children', file=sys.stderr)
-        return fork_map(run, items, J, lambda: _pool_init(*initargs))
+        return fork_map(lambda item: _run_pool_item((fn, item)), items, J, lambda: _pool_init(*initargs))
 
 def _pool_init(common, trees, zdicts={}):
     global COMMON, TREES, ZDICTS

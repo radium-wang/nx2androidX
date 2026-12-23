@@ -8,6 +8,7 @@
 #include "dm.h"
 #include "jni_android.h"
 #include "dm_framegen.h"
+#include "kgsl_busy.h"
 #include <android/input.h>
 
 int dm_menu_get(int what);   // front_player.c: the menu rows' current values (0 overlay, 1 opacity, 2 rumble, 4 docked)
@@ -134,6 +135,7 @@ Java_com_nx_android_game_Native_padReleaseAll(JNIEnv *E, jclass c) {
 JNIEXPORT void JNICALL
 Java_com_nx_android_game_Native_lifecycle(JNIEnv *E, jclass c, jint ev) {
     (void)E; (void)c;
+    if (ev == 0 || ev == 1) dm_gpu_hud_active(ev);
     dm_java_lifecycle(ev);
 }
 
@@ -251,6 +253,7 @@ Java_com_nx_android_game_Native_hold(JNIEnv *E, jclass c, jboolean on) { (void)E
 JNIEXPORT jlongArray JNICALL
 Java_com_nx_android_game_Native_perfSample(JNIEnv *E, jclass c) {
     (void)c;
+    dm_gpu_hud_poll();
     uint64_t s[5] = {0, 0, 0, 0, 0};
     dm_present_sample(s);
     jlong v[5];
@@ -259,6 +262,12 @@ Java_com_nx_android_game_Native_perfSample(JNIEnv *E, jclass c) {
     if (!out) return NULL;
     (*E)->SetLongArrayRegion(E, out, 0, 5, v);
     return out;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_nx_android_game_Native_gpuBusySample(JNIEnv *E, jclass c, jboolean enabled) {
+    (void)E; (void)c;
+    return dm_gpu_hud_inline_sample(enabled != JNI_FALSE);
 }
 
 // The game's text request (the game waits): the app shows the system's input method over the game.

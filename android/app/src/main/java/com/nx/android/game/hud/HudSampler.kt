@@ -37,13 +37,13 @@ object HudSampler {
     private var gpuWindowAt = 0L
 
     /** One tick: the readings of the selected fields */
-    fun take(ctx: Context, fields: Set<HudField>): HudSample {
+    fun take(ctx: Context, fields: Set<HudField>, nativeGpuPercent: Float? = null): HudSample {
         if (HudField.CPU !in fields) resetCpu()
         if (HudField.GPU !in fields) gpuWindowAt = 0L
         val battery = if (HudField.POWER in fields || HudField.TEMP in fields) battery(ctx, HudField.POWER in fields) else null
         return HudSample(
             cpuPercent = if (HudField.CPU in fields) cpuPercent() else null,
-            gpuPercent = if (HudField.GPU in fields) gpuBusy() else null,
+            gpuPercent = if (HudField.GPU in fields) nativeGpuPercent ?: gpuBusy() else null,
             appRamMb = if (HudField.APP_RAM in fields) appRamMb() else null,
             sysRamUsedMb = if (HudField.SYS_RAM in fields) sysRamUsedMb() else null,
             sysRamTotalMb = if (HudField.SYS_RAM in fields) sysRamTotalMb() else null,
@@ -144,6 +144,9 @@ object HudSampler {
      * each published value, hold it through the gaps, and only call it idle after the hold has passed.
      */
     private fun gpuBusy(): Float? {
+        // KGSL stops publishing busy windows with frequency scaling disabled.
+        val scaling = runCatching { File("$KGSL/pwrscale").readText().trim() }.getOrNull()
+        if (scaling == "0") return null
         val raw = runCatching { File("$KGSL/gpubusy").readText().trim() }.getOrNull()
         val parts = raw?.split(Regex("\\s+"))?.map { it.toLongOrNull() }
         val busy = parts?.getOrNull(0)
